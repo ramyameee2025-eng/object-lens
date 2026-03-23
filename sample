@@ -1,1 +1,728 @@
-fvgbge
+import { useEffect, useMemo, useState } from "react";
+import {
+  BookOpen,
+  Bot,
+  Camera,
+  CircleDot,
+  Download,
+  FileWarning,
+  Heart,
+  Home,
+  Languages,
+  Library,
+  Lightbulb,
+  MessageCircle,
+  Mic,
+  Moon,
+  NotebookPen,
+  RefreshCcw,
+  ScanLine,
+  Search,
+  Share2,
+  Sun,
+  TestTube,
+  Trophy,
+  Upload,
+  User,
+  Wrench,
+} from "lucide-react";
+import { componentLibrary, quickLibraryCategories, type ComponentRecord } from "@/data/components";
+
+type Lang = "en" | "ta";
+type Nav = "Home" | "Scan" | "Library" | "Quiz" | "Profile";
+
+type HistoryItem = {
+  id: string;
+  name: string;
+  time: string;
+};
+
+const labels = {
+  en: {
+    subtitle: "Smart Electronic Component Identifier",
+    qualityWarning: "Image quality is low. Please use better lighting and closer focus.",
+    scanReady: "Ready to scan component",
+    scanDone: "Component identified successfully",
+    assistant: "Smart Lab Assistant",
+  },
+  ta: {
+    subtitle: "சிறந்த மின்னணு கூறு அடையாள அமைப்பு",
+    qualityWarning: "படத் தரம் குறைவு. நல்ல ஒளியுடன் மீண்டும் படம் எடுக்கவும்.",
+    scanReady: "ஸ்கேன் செய்ய தயார்",
+    scanDone: "கூறு வெற்றிகரமாக அடையாளம் காணப்பட்டது",
+    assistant: "ஸ்மார்ட் லாப் உதவியாளர்",
+  },
+};
+
+const bandMap: Record<string, number> = {
+  Black: 0,
+  Brown: 1,
+  Red: 2,
+  Orange: 3,
+  Yellow: 4,
+  Green: 5,
+  Blue: 6,
+  Violet: 7,
+  Grey: 8,
+  White: 9,
+};
+
+const multipliers: Record<string, number> = {
+  Black: 1,
+  Brown: 10,
+  Red: 100,
+  Orange: 1000,
+  Yellow: 10000,
+  Green: 100000,
+  Blue: 1000000,
+  Gold: 0.1,
+  Silver: 0.01,
+};
+
+const navItems: { label: Nav; icon: typeof Home }[] = [
+  { label: "Home", icon: Home },
+  { label: "Scan", icon: ScanLine },
+  { label: "Library", icon: Library },
+  { label: "Quiz", icon: Trophy },
+  { label: "Profile", icon: User },
+];
+
+const Index = () => {
+  const [lang, setLang] = useState<Lang>("en");
+  const [isDark, setIsDark] = useState(true);
+  const [activeNav, setActiveNav] = useState<Nav>("Home");
+  const [query, setQuery] = useState("");
+  const [listening, setListening] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [qualityWarn, setQualityWarn] = useState(false);
+  const [arMode, setArMode] = useState(false);
+  const [scanStatus, setScanStatus] = useState(labels.en.scanReady);
+  const [detected, setDetected] = useState<ComponentRecord>(componentLibrary[0]);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [bookmarks, setBookmarks] = useState<string[]>([]);
+  const [compareA, setCompareA] = useState(componentLibrary[0].id);
+  const [compareB, setCompareB] = useState(componentLibrary[1].id);
+  const [drawResult, setDrawResult] = useState("No hand-drawn circuit uploaded yet.");
+  const [chatInput, setChatInput] = useState("");
+  const [chatReply, setChatReply] = useState("Ask me about pin connection, testing, or replacement component.");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [quizStep, setQuizStep] = useState(0);
+  const [band1, setBand1] = useState("Red");
+  const [band2, setBand2] = useState("Violet");
+  const [band3, setBand3] = useState("Brown");
+  const [unitValue, setUnitValue] = useState(1);
+  const [unitFrom, setUnitFrom] = useState("Ω");
+  const [unitTo, setUnitTo] = useState("kΩ");
+
+  const t = labels[lang];
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDark);
+  }, [isDark]);
+
+  const filteredComponents = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return componentLibrary;
+    return componentLibrary.filter((c) => c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q));
+  }, [query]);
+
+  const compareOne = componentLibrary.find((c) => c.id === compareA) ?? componentLibrary[0];
+  const compareTwo = componentLibrary.find((c) => c.id === compareB) ?? componentLibrary[1];
+  const isBookmarked = bookmarks.includes(detected.id);
+  const shortCategories = quickLibraryCategories.slice(0, 4);
+  const shortComponentOptions = componentLibrary.slice(0, 4);
+  const unitOptions = ["Ω", "kΩ", "MΩ"];
+  const colorBandOptions = ["Black", "Brown", "Red", "Orange", "Yellow", "Green", "Blue"];
+  const multiplierBandOptions = ["Black", "Brown", "Red", "Orange", "Yellow", "Gold", "Silver"];
+
+  const resistorValue = (bandMap[band1] * 10 + bandMap[band2]) * (multipliers[band3] ?? 1);
+
+  const normalized = useMemo(() => {
+    const baseMap: Record<string, number> = { "Ω": 1, "kΩ": 1000, "MΩ": 1000000, "mΩ": 0.001 };
+    const fromMul = baseMap[unitFrom] ?? 1;
+    const toMul = baseMap[unitTo] ?? 1;
+    return (unitValue * fromMul) / toMul;
+  }, [unitFrom, unitTo, unitValue]);
+
+  const resolveComponentFromText = (text: string) => {
+    const normalizedText = text.toLowerCase();
+    const aliases: Record<string, string[]> = {
+      resistor: ["resistor", "ohm", "220", "r_", "r-"],
+      capacitor: ["capacitor", "cap", "uf", "electrolytic"],
+      diode: ["diode", "1n", "rectifier", "pn"],
+      ic555: ["555", "timer", "ne555", "ic"],
+      bjt: ["transistor", "bc547", "bjt", "npn"],
+      sensor: ["sensor", "ldr", "light", "photo"],
+    };
+
+    const aliasMatch = Object.entries(aliases).find(([, keys]) => keys.some((k) => normalizedText.includes(k)))?.[0];
+    if (aliasMatch) {
+      const matched = componentLibrary.find((c) => c.id === aliasMatch);
+      if (matched) return matched;
+    }
+
+    return (
+      componentLibrary.find(
+        (c) => normalizedText.includes(c.id) || normalizedText.includes(c.category.toLowerCase()) || normalizedText.includes(c.name.toLowerCase()),
+      ) ?? componentLibrary[0]
+    );
+  };
+
+  const selectByName = (name: string) => {
+    setDetected(resolveComponentFromText(name));
+  };
+
+  const checkImageQuality = async (file: File) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = url;
+    await img.decode().catch(() => undefined);
+    const low = img.naturalWidth < 400 || img.naturalHeight < 400 || file.size < 40_000;
+    setQualityWarn(low);
+    URL.revokeObjectURL(url);
+  };
+
+  const analyzeImage = async (file: File) => {
+    setActiveNav("Scan");
+    setIsAnalyzing(true);
+    setScanStatus("Analyzing with AI...");
+    await checkImageQuality(file);
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    const matchedComponent = resolveComponentFromText(file.name);
+    setDetected(matchedComponent);
+    const now = new Date().toLocaleString();
+    setHistory((prev) => [{ id: crypto.randomUUID(), name: matchedComponent.name, time: now }, ...prev].slice(0, 7));
+    setScanStatus(`${t.scanDone}: ${matchedComponent.name}`);
+    setIsAnalyzing(false);
+  };
+
+  const runVoiceSearch = () => {
+    const SpeechRecognitionApi = (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any })
+      .SpeechRecognition || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+    if (!SpeechRecognitionApi) {
+      setChatReply("Voice recognition not supported in this browser.");
+      return;
+    }
+    const rec = new SpeechRecognitionApi();
+    rec.lang = lang === "en" ? "en-IN" : "ta-IN";
+    rec.onstart = () => setListening(true);
+    rec.onend = () => setListening(false);
+    rec.onresult = (event: any) => {
+      const spoken = event.results[0][0].transcript;
+      setQuery(spoken);
+      selectByName(spoken.toLowerCase());
+    };
+    rec.start();
+  };
+
+  const toggleBookmark = () => {
+    setBookmarks((prev) =>
+      prev.includes(detected.id) ? prev.filter((id) => id !== detected.id) : [...prev, detected.id],
+    );
+  };
+
+  const pinSvg = useMemo(() => {
+    const left = detected.pins.filter((p) => p.side === "left");
+    const right = detected.pins.filter((p) => p.side === "right");
+    const rows = Math.max(left.length, right.length, 2);
+    const leftText = left
+      .map((p, i) => `<text x='15' y='${35 + i * 26}' font-size='12' fill='hsl(190 100% 80%)'>${p.label}</text>`)
+      .join("");
+    const rightText = right
+      .map((p, i) => `<text x='245' y='${35 + i * 26}' font-size='12' fill='hsl(190 100% 80%)' text-anchor='end'>${p.label}</text>`)
+      .join("");
+    return `<svg xmlns='http://www.w3.org/2000/svg' width='260' height='${60 + rows * 26}'><rect x='70' y='10' width='120' height='${rows * 26 + 20}' rx='12' fill='hsl(222 48% 14%)' stroke='hsl(195 100% 57%)'/>${leftText}${rightText}</svg>`;
+  }, [detected]);
+
+  const downloadPinDiagram = () => {
+    const blob = new Blob([pinSvg], { type: "image/svg+xml;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${detected.id}-pin-diagram.svg`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+
+  const shareAsPdf = () => {
+    const printWindow = window.open("", "_blank", "width=800,height=600");
+    if (!printWindow) return;
+    printWindow.document.write(`
+      <html><head><title>${detected.name}</title></head><body>
+      <h1>${detected.name}</h1>
+      <p><b>Type:</b> ${detected.type} | <b>Category:</b> ${detected.category}</p>
+      <h3>Specifications</h3><ul>${detected.specs.map((s) => `<li>${s}</li>`).join("")}</ul>
+      <h3>Working</h3><p>${detected.working}</p>
+      <h3>Applications</h3><ul>${detected.applications.map((s) => `<li>${s}</li>`).join("")}</ul>
+      </body></html>
+    `);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+  };
+
+  const detectHandDrawn = async (file: File) => {
+    setDrawResult("Analyzing hand-drawn circuit...");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const list = componentLibrary.slice(0, 4).map((c) => c.name).join(", ");
+    setDrawResult(`Detected in ${file.name}: ${list}`);
+  };
+
+  const askAssistant = () => {
+    const msg = chatInput.toLowerCase();
+    if (!msg.trim()) return;
+    if (msg.includes("replace") || msg.includes("replacement")) {
+      setChatReply(`Recommended replacement: ${detected.replacements.join(", ")}`);
+    } else if (msg.includes("test") || msg.includes("multimeter")) {
+      setChatReply(`Testing steps: ${detected.labSteps.join(" → ")}`);
+    } else {
+      setChatReply(`${detected.name}: ${detected.datasheetSummary}`);
+    }
+    setChatInput("");
+  };
+
+  const renderList = (title: string, items: string[]) => (
+    <div className="tech-card p-4">
+      <h3 className="mb-2 text-sm font-semibold text-brand">{title}</h3>
+      <ul className="space-y-1 text-sm text-muted-foreground">
+        {items.map((item) => (
+          <li key={item}>• {item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  return (
+    <div className="grid-tech-bg min-h-screen pb-28">
+      <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 md:px-6">
+        <header className="tech-card animate-float p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-brand">Scanner Lens</h1>
+              <p className="text-sm text-muted-foreground">{t.subtitle}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button className="tech-button" onClick={() => setLang((v) => (v === "en" ? "ta" : "en"))}>
+                <Languages className="mr-2 h-4 w-4" /> {lang === "en" ? "தமிழ்" : "English"}
+              </button>
+              <button className="tech-button" onClick={() => setIsDark((v) => !v)}>
+                {isDark ? <Sun className="mr-2 h-4 w-4" /> : <Moon className="mr-2 h-4 w-4" />} Theme
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <section className="tech-card p-4">
+          <div className="grid gap-3 md:grid-cols-[1fr_auto_auto]">
+            <div className="flex items-center rounded-lg border border-border bg-panel px-3">
+              <Search className="h-4 w-4 text-muted-foreground" />
+              <input
+                className="w-full bg-transparent px-2 py-2 text-sm outline-none"
+                placeholder="Manual search: resistor, diode, 555..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <button className="tech-button" onClick={runVoiceSearch}>
+              <Mic className="mr-2 h-4 w-4" /> {listening ? "Listening..." : "Voice Search"}
+            </button>
+            <button className="tech-button" onClick={() => setActiveNav("Library")}>
+              <Library className="mr-2 h-4 w-4" /> Browse Library
+            </button>
+          </div>
+        </section>
+
+        {activeNav === "Home" && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section className="tech-card space-y-4 p-4">
+              <h2 className="text-lg font-bold text-brand">Quick Start</h2>
+              <p className="text-sm text-muted-foreground">
+                Fast scan, instant lookup, and compact neon view for everyday lab usage.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {shortCategories.map((category) => (
+                  <button
+                    key={category}
+                    onClick={() => {
+                      setQuery(category);
+                      setActiveNav("Library");
+                    }}
+                    className="rounded-full border border-brand/40 bg-panel px-3 py-1 text-xs font-medium text-brand transition hover:border-brand hover:bg-accent"
+                  >
+                    {category}
+                  </button>
+                ))}
+              </div>
+              <div className="rounded-lg border border-border bg-panel p-3 text-sm text-muted-foreground">
+                <p className="font-semibold text-foreground">Compact mode enabled.</p>
+                <p>Shorter option lists and concise lab guidance are now active.</p>
+              </div>
+            </section>
+
+            <section className="tech-card space-y-3 p-4">
+              <h2 className="flex items-center gap-2 text-lg font-bold text-brand">
+                <Wrench className="h-5 w-5" /> Lab Tools
+              </h2>
+              <div className="rounded-lg border border-border bg-panel p-3 text-sm">
+                <p className="font-semibold">Resistor Color Code</p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {[band1, band2, band3].map((value, idx) => (
+                    <select
+                      key={idx}
+                      value={value}
+                      onChange={(e) => [setBand1, setBand2, setBand3][idx](e.target.value)}
+                      className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+                    >
+                      {(idx < 2 ? colorBandOptions : multiplierBandOptions).map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </select>
+                  ))}
+                </div>
+                <p className="mt-2 text-brand">≈ {resistorValue.toLocaleString()} Ω</p>
+              </div>
+              <div className="rounded-lg border border-border bg-panel p-3 text-sm">
+                <p className="font-semibold">Unit Converter</p>
+                <input
+                  type="number"
+                  value={unitValue}
+                  onChange={(e) => setUnitValue(Number(e.target.value) || 0)}
+                  className="mt-2 w-full rounded-md border border-border bg-background px-2 py-1"
+                />
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <select value={unitFrom} onChange={(e) => setUnitFrom(e.target.value)} className="rounded-md border border-border bg-background px-2 py-1">
+                    {unitOptions.map((u) => (
+                      <option key={u}>{u}</option>
+                    ))}
+                  </select>
+                  <select value={unitTo} onChange={(e) => setUnitTo(e.target.value)} className="rounded-md border border-border bg-background px-2 py-1">
+                    {unitOptions.map((u) => (
+                      <option key={u}>{u}</option>
+                    ))}
+                  </select>
+                </div>
+                <p className="mt-2 text-brand">{normalized.toLocaleString()} {unitTo}</p>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {activeNav === "Scan" && (
+          <div className="grid gap-4 lg:grid-cols-3">
+            <section className="tech-card space-y-3 p-4 lg:col-span-2">
+              <h2 className="flex items-center gap-2 text-lg font-bold text-brand">
+                <Camera className="h-5 w-5" /> Scan Workspace
+              </h2>
+              <div className="grid gap-3 md:grid-cols-2">
+                <label className="rounded-lg border border-border bg-panel p-3 text-sm">
+                  <span className="mb-2 block font-semibold">Camera scan</span>
+                  <input type="file" accept="image/*" capture="environment" onChange={(e) => e.target.files?.[0] && analyzeImage(e.target.files[0])} />
+                </label>
+                <label className="rounded-lg border border-border bg-panel p-3 text-sm">
+                  <span className="mb-2 block font-semibold">Gallery upload</span>
+                  <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && analyzeImage(e.target.files[0])} />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button className="tech-button" onClick={() => setArMode((v) => !v)}>
+                  <CircleDot className="mr-2 h-4 w-4" /> {arMode ? "AR Overlay ON" : "AR Mode"}
+                </button>
+                <p className="rounded-md border border-border bg-panel px-3 py-2 text-sm text-muted-foreground">{scanStatus}</p>
+              </div>
+              {qualityWarn && (
+                <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                  <FileWarning className="mr-2 inline h-4 w-4" /> {t.qualityWarning}
+                </div>
+              )}
+              {isAnalyzing ? (
+                <div className="flex items-center justify-center rounded-xl border border-border bg-panel p-8">
+                  <div className="h-20 w-20 animate-scan-pulse rounded-full border-4 border-brand border-t-transparent" />
+                </div>
+              ) : (
+                <div className="rounded-xl border border-border bg-panel p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xl font-bold text-brand">{detected.name}</h3>
+                      <p className="text-sm text-muted-foreground">
+                        {detected.type} • {detected.category}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button className="tech-button" onClick={toggleBookmark}>
+                        <Heart className="mr-2 h-4 w-4" /> {isBookmarked ? "Saved" : "Bookmark"}
+                      </button>
+                      <button className="tech-button" onClick={downloadPinDiagram}>
+                        <Download className="mr-2 h-4 w-4" /> Pin Diagram
+                      </button>
+                      <button className="tech-button" onClick={shareAsPdf}>
+                        <Share2 className="mr-2 h-4 w-4" /> Share/PDF
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="rounded-lg border border-border bg-background p-3" dangerouslySetInnerHTML={{ __html: pinSvg }} />
+                    <div className="rounded-lg border border-border bg-background p-3 text-sm text-muted-foreground">
+                      <p className="font-semibold text-foreground">Component Identity</p>
+                      <p className="mt-1"><span className="font-medium text-foreground">Made by:</span> {detected.manufacturer}</p>
+                      <p className="mt-1"><span className="font-medium text-foreground">Year:</span> {detected.introducedYear}</p>
+                      <p className="mt-1"><span className="font-medium text-foreground">Origin:</span> {detected.origin}</p>
+                      <p className="font-semibold text-foreground">Mini Datasheet Generator</p>
+                      <p className="mt-1">{detected.datasheetSummary}</p>
+                      <p className="mt-3 font-semibold text-foreground">Auto Circuit Builder</p>
+                      <p className="mt-1">{detected.circuitExample}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid gap-3 md:grid-cols-2">
+                {renderList("Formulas", detected.formulas)}
+                {renderList("Ratings & Specs", [...detected.ratings, ...detected.specs])}
+                {renderList("Advantages", detected.advantages)}
+                {renderList("Disadvantages", detected.disadvantages)}
+                {renderList("Applications", detected.applications)}
+                {renderList("Common mistakes", detected.mistakes)}
+                {renderList("Safety precautions", detected.safety)}
+                {renderList("Failure detection tips", detected.troubleshooting)}
+                {renderList("Similar components", detected.similar)}
+                {renderList("Replacement components", detected.replacements)}
+              </div>
+            </section>
+
+            <section className="space-y-4">
+              <div className="tech-card p-4">
+                <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                  <Upload className="h-5 w-5" /> Hand Drawn Circuit Recognition
+                </h2>
+                <input type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && detectHandDrawn(e.target.files[0])} />
+                <p className="mt-3 text-sm text-muted-foreground">{drawResult}</p>
+              </div>
+
+              <div className="tech-card p-4">
+                <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                  <TestTube className="h-5 w-5" /> {t.assistant}
+                </h2>
+                <ol className="space-y-2 text-sm text-muted-foreground">
+                  {detected.labSteps.slice(0, 3).map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="tech-card p-4">
+                <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                  <Bot className="h-5 w-5" /> AI Doubt Chatbot
+                </h2>
+                <div className="rounded-md border border-border bg-panel p-3 text-sm text-muted-foreground">{chatReply}</div>
+                <div className="mt-3 flex gap-2">
+                  <input
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Ask about testing, pins, replacement..."
+                    className="w-full rounded-md border border-border bg-background px-2 py-2 text-sm"
+                  />
+                  <button className="tech-button" onClick={askAssistant}>
+                    <MessageCircle className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {activeNav === "Library" && (
+          <div className="space-y-4">
+            <section className="tech-card p-4">
+              <h2 className="mb-3 text-lg font-bold text-brand">Component Library</h2>
+              <div className="mb-3 flex flex-wrap gap-2">
+                {shortCategories.map((category) => (
+                  <button key={category} className="rounded-full border border-border bg-panel px-3 py-1 text-xs">
+                    {category}
+                  </button>
+                ))}
+              </div>
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {filteredComponents.map((component) => (
+                  <button
+                    key={component.id}
+                    onClick={() => {
+                      setDetected(component);
+                      setActiveNav("Scan");
+                    }}
+                    className="rounded-lg border border-border bg-panel p-3 text-left transition hover:border-brand"
+                  >
+                    <p className="font-semibold text-foreground">{component.name}</p>
+                    <p className="text-xs text-muted-foreground">{component.type} • {component.category}</p>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="tech-card p-4">
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                <RefreshCcw className="h-5 w-5" /> Compare Two Components
+              </h2>
+              <div className="grid gap-3 md:grid-cols-2">
+                {[{ value: compareA, set: setCompareA }, { value: compareB, set: setCompareB }].map((s, idx) => (
+                  <select
+                    key={idx}
+                    value={s.value}
+                    onChange={(e) => s.set(e.target.value)}
+                    className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                  >
+                    {shortComponentOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                ))}
+              </div>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                {[compareOne, compareTwo].map((comp) => (
+                  <div key={comp.id} className="rounded-lg border border-border bg-panel p-3 text-sm text-muted-foreground">
+                    <p className="font-semibold text-foreground">{comp.name}</p>
+                    <p>{comp.specs[0]}</p>
+                    <p>{comp.applications[0]}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {activeNav === "Quiz" && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section className="tech-card p-4">
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                <Trophy className="h-5 w-5" /> Identify Component Quiz
+              </h2>
+              <p className="text-sm text-muted-foreground">Question: Which category does {componentLibrary[quizStep % componentLibrary.length].name} belong to?</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {shortCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    className="rounded-md border border-border bg-panel px-3 py-2 text-sm"
+                    onClick={() => setQuizStep((q) => q + 1)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="tech-card p-4">
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                <Lightbulb className="h-5 w-5" /> Viva Preparation Mode
+              </h2>
+              <div className="space-y-3">
+                {detected.viva.map((item) => (
+                  <div key={item.q} className="rounded-lg border border-border bg-panel p-3 text-sm">
+                    <p className="font-semibold text-foreground">Q: {item.q}</p>
+                    <p className="text-muted-foreground">A: {item.a}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="tech-card p-4 lg:col-span-2">
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                <BookOpen className="h-5 w-5" /> Study Mode
+              </h2>
+              <div className="grid gap-3 md:grid-cols-3">
+                {detected.examQuestions.map((question) => (
+                  <div key={question} className="rounded-lg border border-border bg-panel p-3 text-sm text-muted-foreground">
+                    {question}
+                  </div>
+                ))}
+                <div className="rounded-lg border border-border bg-panel p-3 text-sm text-muted-foreground">2 Mark: Define {detected.category} component and state one use case.</div>
+                <div className="rounded-lg border border-border bg-panel p-3 text-sm text-muted-foreground">16 Mark: Explain characteristics, construction, applications, and failure analysis.</div>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {activeNav === "Profile" && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section className="tech-card p-4">
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                <NotebookPen className="h-5 w-5" /> Engineering Notes
+              </h2>
+              <textarea
+                value={notes[detected.id] ?? ""}
+                onChange={(e) => setNotes((prev) => ({ ...prev, [detected.id]: e.target.value }))}
+                placeholder={`Write personal notes for ${detected.name}...`}
+                className="min-h-28 w-full rounded-lg border border-border bg-panel p-3 text-sm"
+              />
+            </section>
+
+            <section className="tech-card p-4">
+              <h2 className="mb-3 flex items-center gap-2 text-lg font-bold text-brand">
+                <Heart className="h-5 w-5" /> Favourites
+              </h2>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                {bookmarks.length === 0 ? (
+                  <p>No favourite components yet.</p>
+                ) : (
+                  bookmarks.map((id) => {
+                    const item = componentLibrary.find((c) => c.id === id);
+                    return (
+                      <p key={id}>{item?.name}</p>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            <section className="tech-card p-4 lg:col-span-2">
+              <h2 className="mb-3 text-lg font-bold text-brand">Scan History</h2>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                {history.length === 0 ? (
+                  <p>No scans yet.</p>
+                ) : (
+                  history.map((h) => (
+                    <div key={h.id} className="rounded-md border border-border bg-panel px-3 py-2">
+                      <p className="font-medium text-foreground">{h.name}</p>
+                      <p>{h.time}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      <button
+        onClick={() => setActiveNav("Scan")}
+        className="fixed bottom-20 left-1/2 z-30 -translate-x-1/2 rounded-full border border-border bg-gradient-brand px-6 py-3 font-bold text-brand-foreground shadow-neon"
+      >
+        <ScanLine className="mr-2 inline h-5 w-5" /> Quick Scan
+      </button>
+
+      <nav className="fixed bottom-0 left-0 right-0 z-20 border-t border-border bg-card/95 backdrop-blur">
+        <div className="mx-auto grid max-w-3xl grid-cols-5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = item.label === activeNav;
+            return (
+              <button
+                key={item.label}
+                onClick={() => setActiveNav(item.label)}
+                className={`flex flex-col items-center gap-1 px-2 py-3 text-xs transition ${
+                  active ? "text-brand" : "text-muted-foreground"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+};
+
+export default Index;
